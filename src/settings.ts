@@ -576,6 +576,17 @@ export class KitapSettingTab extends PluginSettingTab {
               });
             },
           },
+          {
+            name: 'Fatura PDF’sinden kitap aktar',
+            desc: 'Metin içeren bir faturadan kitapları seçin, ISBN eşleşmelerini inceleyin ve aktarımı onaylayın.',
+            render: (setting) => {
+              setting.addButton((button) => {
+                button.setButtonText('PDF seç').onClick(() => {
+                  this.plugin.openInvoiceImportModal();
+                });
+              });
+            },
+          },
         ],
       },
 

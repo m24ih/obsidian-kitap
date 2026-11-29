@@ -131,6 +131,8 @@ export interface ImportOptions {
   updateExisting: boolean;
   /** Whether to query active providers for missing covers and metadata */
   enrichFromProviders: boolean;
+  /** Fill missing bibliographic fields without changing reading progress. */
+  bibliographicOnly?: boolean;
   /** Destination folder in the vault (defaults to settings.targetFolder) */
   targetFolder?: string;
   /** Optional UI progress reporting callback */

@@ -4,12 +4,30 @@ import { KitapSettingTab } from './settings';
 import { BookAggregator } from './providers/aggregator';
 import { BookSearchModal } from './modal/searchModal';
 import { GoodreadsImportModal } from './modal/goodreadsImportModal';
+import { InvoiceImportModal } from './modal/invoiceImportModal';
 import { createKitapKartProcessor } from './codeblock/kitapKartProcessor';
+
+type ImportModal = GoodreadsImportModal | InvoiceImportModal;
+
+function openImportModal<T extends ImportModal>(plugin: KitapPlugin, modal: T): T {
+  if (plugin.activeImportModal) {
+    const previous = plugin.activeImportModal;
+    plugin.activeImportModal = null;
+    try {
+      previous.close();
+    } catch {
+      // The previous modal may already be closed.
+    }
+  }
+  plugin.activeImportModal = modal;
+  modal.open();
+  return modal;
+}
 
 export default class KitapPlugin extends Plugin {
   declare settings: KitapPluginSettings;
   aggregator: BookAggregator = new BookAggregator();
-  activeImportModal: GoodreadsImportModal | null = null;
+  activeImportModal: ImportModal | null = null;
 
   async onload(): Promise<void> {
     // 0. Aggregator'a Obsidian App nesnesini bağla
@@ -35,6 +53,7 @@ export default class KitapPlugin extends Plugin {
   }
 
   onunload(): void {
+    this.activeImportModal?.close();
   }
 
   /**
@@ -238,20 +257,11 @@ export default class KitapPlugin extends Plugin {
    * önlemek için eski pencereyi kapatır ve yenisini başlatır.
    */
   openGoodreadsImportModal(): GoodreadsImportModal {
-    if (this.activeImportModal) {
-      const prev = this.activeImportModal;
-      this.activeImportModal = null;
-      try {
-        prev.close();
-      } catch {
-        // Zaten kapatılmışsa sessizce yut
-      }
-    }
+    return openImportModal(this, new GoodreadsImportModal(this.app, this));
+  }
 
-    const modal = new GoodreadsImportModal(this.app, this);
-    this.activeImportModal = modal;
-    modal.open();
-    return modal;
+  openInvoiceImportModal(): InvoiceImportModal {
+    return openImportModal(this, new InvoiceImportModal(this.app, this));
   }
 
   /**
@@ -303,6 +313,14 @@ export default class KitapPlugin extends Plugin {
       name: 'Goodreads CSV İçe Aktar',
       callback: () => {
         this.openGoodreadsImportModal();
+      },
+    });
+
+    this.addCommand({
+      id: 'invoice-pdf-import',
+      name: 'Fatura PDF’sinden içe aktar',
+      callback: () => {
+        this.openInvoiceImportModal();
       },
     });
   }

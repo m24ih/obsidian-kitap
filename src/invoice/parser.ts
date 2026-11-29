@@ -1,0 +1,114 @@
+import { normalizeTurkish } from '../utils/fuzzy';
+
+export type InvoiceSeller = 'kitapyurdu' | 'dr';
+
+export interface InvoiceBook {
+  isbn: string;
+  title: string;
+}
+
+const codeHeading = /^(?:isbn(?:[- ]?13)?|barkod(?: (?:no|kodu))?|urun kodu|stok kodu|mal hizmet kodu)$/;
+const titleHeading = /^(?:urun(?: adi| ismi| aciklamasi)?|kitap adi|aciklama|mal ?\/? ?hizmet(?: adi| aciklamasi)?|malin cinsi)$/;
+const nonBook = /^(?:kargo|gonderim|teslimat|shipping|hizmet bedeli|indirim|hediye paketi|komisyon|toplam|ara toplam|genel toplam|odenecek|mal hizmet toplam|adres|telefon|e[- ]?posta|vergi|fatura|siparis|musteri|sayin|vkn|tckn|iban|(?:t\.?\s*c\.?\s*)?kimlik|alici|ettn)(?:\b|:)/;
+const totals = /^(?:ara toplam|genel toplam|toplam tutar|odenecek tutar|mal hizmet toplam|hesaplanan kdv|vergiler dahil)\b/;
+const isbnPattern = /(?<![\p{L}\p{N}-])97[89](?:[ -]?\d){10}(?![\p{L}\p{N}]|-\d)/gu;
+// D&R invoices are issued by Turkuvaz Müzik Kitap Mağazacılık Pazarlama A.Ş. The whole company
+// chain is required so unrelated Turkuvaz companies are not mistaken for the seller.
+const drSeller = /\bd\s*&\s*r\b|\bdr\.com\.tr\b|\bdogan muzik kitap\b|\bturkuvaz muzik kitap magazacilik pazarlama a\.? ?s\.?\b/;
+
+export function isValidInvoiceIsbn(isbn: string): boolean {
+  // 979-0 is reserved for ISMN (printed music).
+  if (!/^(?:978\d|979[1-9])\d{9}$/.test(isbn)) return false;
+  const sum = [...isbn].reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 3 : 1), 0);
+  return sum % 10 === 0;
+}
+
+function titleFromCell(cell: string, isTitleColumn = false): string {
+  const title = cell.trim();
+  if (isTitleColumn && /^\d{2,4}$/.test(title)) return title;
+  const label = normalizeTurkish(title);
+  if (
+    !/^\d{0,4}\s*\p{L}/u.test(title) ||
+    title.length > 200 ||
+    /@|https?:|\+\d{2}|\b\d{10,}\b/iu.test(title) ||
+    (!isTitleColumn && /^(?=[\p{L}\d._/-]*\d)[\p{L}\d._/-]+$/u.test(title)) ||
+    /^[\d.,]+\s*(?:tl|try|adet|ad|pcs|kutu|takim)$/.test(label) ||
+    nonBook.test(label) ||
+    codeHeading.test(label) ||
+    titleHeading.test(label)
+  ) return '';
+  return title;
+}
+
+export function parseInvoicePages(pages: string[]): { seller?: InvoiceSeller; books: InvoiceBook[] } {
+  const books = new Map<string, InvoiceBook>();
+  const sellers = new Set<InvoiceSeller>();
+
+  for (const page of pages) {
+    const rows = page.normalize('NFKC').split(/\r?\n/).filter((line) => line.trim()).map((line) =>
+      line.split(/\t+| {2,}|\s*\|\s*/).map((cell) => cell.trim()).filter(Boolean)
+    );
+    const headings = rows.map((row) => row.map(normalizeTurkish));
+    const firstTableRow = headings.findIndex((row) => row.some(code => codeHeading.test(code)) &&
+      row.some(title => titleHeading.test(title)));
+    const header = normalizeTurkish(rows.slice(0, firstTableRow < 0 ? 8 : firstTableRow).flat().join(' '));
+    if (/\bkitapyurdu\b/.test(header)) sellers.add('kitapyurdu');
+    if (drSeller.test(header)) sellers.add('dr');
+
+    let preferredColumn = -1;
+    let titleColumn = -1;
+    let columnCount = 0;
+    for (let index = firstTableRow < 0 ? 0 : firstTableRow; index < rows.length; index++) {
+      const cells = rows[index];
+      const labels = headings[index];
+      if (labels.some((label) => totals.test(label))) break;
+      if (labels.some((label) => codeHeading.test(label)) && labels.some((label) => titleHeading.test(label))) {
+        const isbnColumn = labels.findIndex((label) => /^isbn/.test(label));
+        preferredColumn = isbnColumn >= 0 ? isbnColumn : labels.findIndex((label) => /^barkod/.test(label));
+        titleColumn = labels.findIndex((label) => titleHeading.test(label));
+        columnCount = cells.length;
+        continue;
+      }
+      if (labels.some((label) => nonBook.test(label))) continue;
+
+      const candidates = new Map<string, number>();
+      const titles: string[] = [];
+      const aligned = cells.length === columnCount;
+      let preferredTitle = '';
+      cells.forEach((cell, column) => {
+        const matches = [...cell.matchAll(isbnPattern)];
+        if (!matches.length) {
+          const isTitleColumn = aligned && column === titleColumn;
+          const title = titleFromCell(cell, isTitleColumn);
+          if (isTitleColumn) preferredTitle = title;
+          else if (title) titles.push(title);
+          return;
+        }
+        // A code cell may include a row number, an ISBN label or the beginning of a title.
+        const prefix = cell.slice(0, matches[0].index).trim();
+        if (prefix && !/^(?:[\d -]+|isbn(?:[- ]?13)?\s*[:#]?)$/i.test(prefix)) return;
+        for (const match of matches) {
+          const isbn = match[0].replace(/[ -]/g, '');
+          if (isValidInvoiceIsbn(isbn) && (!candidates.has(isbn) || column === preferredColumn)) {
+            candidates.set(isbn, column);
+          }
+        }
+        const last = matches[matches.length - 1];
+        const title = titleFromCell(cell.slice(last.index + last[0].length));
+        if (title) titles.push(title);
+      });
+      const isbn = preferredColumn >= 0 && aligned
+        ? [...candidates].find(([, column]) => column === preferredColumn)?.[0]
+        : candidates.size === 1 ? candidates.keys().next().value : undefined;
+      if (!isbn) continue;
+
+      const nextRow = rows[index + 1] ?? [];
+      const wrappedTitle = nextRow.length === 1 ? titleFromCell(nextRow[0]) : '';
+      const title = preferredTitle || titles[0] || wrappedTitle;
+      if (title && !books.has(isbn)) books.set(isbn, { isbn, title });
+    }
+  }
+
+  const seller = sellers.size === 1 ? sellers.values().next().value : undefined;
+  return { seller, books: [...books.values()] };
+}

@@ -17,6 +17,8 @@ import { useTemplaterPluginInFile } from '../utils/templater';
 import { formatReviewSection } from './mapper';
 import { updateFrontmatterNonDestructive } from './frontmatterUpdater';
 import { GoodreadsEnrichmentService } from './enrichmentService';
+import { extractFrontmatter, extractIsbnsFromFrontmatter, getEffectiveKey } from './vaultScanner';
+import { isbnsMatch } from '../providers/matcher';
 import type {
   DuplicateScanResult,
   ImportErrorItem,
@@ -40,6 +42,15 @@ function isNonEmptyFrontmatterValue(value: unknown): boolean {
     return value.length > 0;
   }
   return true;
+}
+
+function matchesCurrentIsbn(
+  frontmatter: Record<string, unknown>,
+  book: ParsedGoodreadsBook,
+  settings: KitapPluginSettings
+): boolean {
+  const { isbn10, isbn13 } = extractIsbnsFromFrontmatter(frontmatter, settings.propertyMappings);
+  return [isbn10, isbn13].some((isbn) => isbnsMatch(isbn, book.isbn13));
 }
 
 /**
@@ -89,7 +100,8 @@ export function buildNewNoteFrontmatterPatch(
 export function buildExistingNoteUpdatePatch(
   book: ParsedGoodreadsBook,
   settings: KitapPluginSettings,
-  existingFrontmatter?: Record<string, unknown>
+  existingFrontmatter?: Record<string, unknown>,
+  bibliographicOnly = false
 ): Record<string, unknown> {
   const meta = book.metadata;
   const existing = existingFrontmatter || {};
@@ -112,26 +124,27 @@ export function buildExistingNoteUpdatePatch(
     return !candidates.some((candidate) => isNonEmptyFrontmatterValue(existing[candidate]));
   };
 
-  // Kullanıcı durumu: bu alanlar her zaman gönderilir (CSV'de yoksa mevcut değer korunur).
-  rawPatch.okuma_durumu =
-    (book.readingStatus && book.readingStatus.trim()) ||
-    (typeof existing.okuma_durumu === 'string' && existing.okuma_durumu.trim()) ||
-    settings.defaultReadingStatus ||
-    'Okunacak';
+  if (!bibliographicOnly) {
+    rawPatch.okuma_durumu =
+      (book.readingStatus && book.readingStatus.trim()) ||
+      (typeof existing.okuma_durumu === 'string' && existing.okuma_durumu.trim()) ||
+      settings.defaultReadingStatus ||
+      'Okunacak';
 
-  rawPatch.kisisel_puan =
-    book.userRating !== undefined
-      ? book.userRating
-      : isNonEmptyFrontmatterValue(existing.kisisel_puan)
-        ? existing.kisisel_puan
-        : '';
+    rawPatch.kisisel_puan =
+      book.userRating !== undefined
+        ? book.userRating
+        : isNonEmptyFrontmatterValue(existing.kisisel_puan)
+          ? existing.kisisel_puan
+          : '';
 
-  rawPatch.okunma_tarihi =
-    (book.dateReadIso && book.dateReadIso.trim()) ||
-    (typeof existing.okunma_tarihi === 'string' ? existing.okunma_tarihi : '');
+    rawPatch.okunma_tarihi =
+      (book.dateReadIso && book.dateReadIso.trim()) ||
+      (typeof existing.okunma_tarihi === 'string' ? existing.okunma_tarihi : '');
+  }
 
   // "Okundu" kitaplarda okunan sayfa, mevcut sayfa sayısına (yoksa meta.pages) eşitlenir.
-  if (book.readingStatus && book.readingStatus.trim().toLowerCase() === 'okundu') {
+  if (!bibliographicOnly && book.readingStatus && book.readingStatus.trim().toLowerCase() === 'okundu') {
     const existingSayfa = existing.sayfa;
     const existingSayfaNumber =
       typeof existingSayfa === 'number'
@@ -155,7 +168,10 @@ export function buildExistingNoteUpdatePatch(
   if (meta.rating !== undefined && meta.rating > 0 && isMissingInExisting('puan', ['puan_kitapyurdu', 'puan_dr'])) {
     rawPatch.puan = meta.rating;
   }
-  if (meta.isbn && meta.isbn.trim() && isMissingInExisting('isbn')) {
+  const isbnAliases = bibliographicOnly
+    ? ['ISBN', 'isbn10', 'isbn13', 'ISBN10', 'ISBN13', 'isbn_10', 'isbn_13', 'isbn-10', 'isbn-13', 'barkod', 'barcode']
+    : [];
+  if (meta.isbn && meta.isbn.trim() && isMissingInExisting('isbn', isbnAliases)) {
     rawPatch.isbn = meta.isbn.trim();
   }
   if (meta.pages !== undefined && meta.pages > 0 && isMissingInExisting('sayfa')) {
@@ -266,7 +282,7 @@ export class GoodreadsImporter {
     const existingMatches = scanResult.existingBooks || [];
     const shouldUpdateExisting = Boolean(options.updateExisting);
     const existingToUpdate = shouldUpdateExisting ? existingMatches : [];
-    const skippedCount = shouldUpdateExisting ? 0 : existingMatches.length;
+    let skippedCount = shouldUpdateExisting ? 0 : existingMatches.length;
 
     const totalOperations = newBooks.length + existingToUpdate.length;
     let currentStep = 0;
@@ -346,6 +362,7 @@ export class GoodreadsImporter {
         }
 
         const filePath = this.resolveNoteFilePath(book, targetFolder, settings);
+        if (options.bibliographicOnly && options.abortSignal?.aborted) break;
         const createdFile = await this.app.vault.create(filePath, noteContent);
 
         // Templater etiketleri içeren notlarda değişken komutlarını çalıştır.
@@ -399,16 +416,44 @@ export class GoodreadsImporter {
           }
         }
 
-        const existingFrontmatter = match.existingNote.frontmatter || {};
-        const hasExistingCover = ['kapak', 'cover', 'coverUrl'].some((key) =>
+        const file = match.existingNote.file;
+        const existingFrontmatter = options.bibliographicOnly
+          ? extractFrontmatter(await this.app.vault.read(file))
+          : match.existingNote.frontmatter || {};
+        const coverKey = options.bibliographicOnly ? getEffectiveKey('kapak', settings.propertyMappings) : undefined;
+        const hasExistingCover = [coverKey ?? 'kapak', 'kapak', 'cover', 'coverUrl'].some((key) =>
           isNonEmptyFrontmatterValue(existingFrontmatter[key])
         );
 
+        if (options.bibliographicOnly) {
+          if (options.abortSignal?.aborted) break;
+          if (!matchesCurrentIsbn(existingFrontmatter, book, settings)) {
+            skippedCount++;
+            continue;
+          }
+        }
         if (settings.downloadCovers && book.metadata.coverUrl && !hasExistingCover) {
           await downloadBookCover(this.app, book.metadata, settings);
         }
 
-        const existingContent = await this.app.vault.read(match.existingNote.file);
+        if (options.bibliographicOnly) {
+          if (options.abortSignal?.aborted) break;
+          let changed = false;
+          await this.app.vault.process(file, (content) => {
+            if (options.abortSignal?.aborted) return content;
+            const frontmatter = extractFrontmatter(content);
+            if (!matchesCurrentIsbn(frontmatter, book, settings)) return content;
+            const patch = buildExistingNoteUpdatePatch(book, settings, frontmatter, true);
+            const update = updateFrontmatterNonDestructive(content, patch);
+            changed = update.changed;
+            return update.updatedContent;
+          });
+          if (changed) updatedCount++;
+          else skippedCount++;
+          continue;
+        }
+
+        const existingContent = await this.app.vault.read(file);
         const updatePatch = buildExistingNoteUpdatePatch(
           book,
           settings,
@@ -420,7 +465,7 @@ export class GoodreadsImporter {
         );
 
         if (changed) {
-          await this.app.vault.modify(match.existingNote.file, updatedContent);
+          await this.app.vault.modify(file, updatedContent);
         }
         updatedCount++;
       } catch (err) {

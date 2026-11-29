@@ -188,6 +188,9 @@ Sol şeritteki (Ribbon) **Kitap Ara ve Ekle** (`book-open`) ikonuna tıklayarak 
 |-----------|----------|
 | **Kitap Ara ve Ekle** | Kitap adı, yazar veya ISBN (10 veya 13 haneli, tireli/tiresiz) ile arama yapar; seçilen kitap için yeni bir Markdown notu oluşturur. |
 | **Aktif Nota Kitap Bilgilerini Ekle** | Açık olan aktif nota seçilen kitabın şablon çıktısını (imleç konumuna veya not sonuna) ekler. |
+| **Fatura PDF’sinden içe aktar** | Metin katmanı olan PDF’deki ISBN-13’leri ve kasadaki eşleşmeleri ön izler. Kitapyurdu veya D&R tanınırsa ilgili etkin sağlayıcıyı seçer. |
+
+Fatura PDF’si cihazda okunur. Ön izlemede kitapları ve sağlayıcıyı değiştirebilirsiniz. Onaydan sonra sağlayıcıya yalnızca seçili ISBN’ler sorgu olarak gider. Künye doğrulanırsa yeni not oluşturulur veya seçtiğiniz mevcut notun eksik künye alanları doldurulur. Taranmış PDF’ler için OCR desteği yoktur.
 
 ---
 
