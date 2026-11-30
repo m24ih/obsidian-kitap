@@ -153,6 +153,12 @@ For early access to pre-release features and automated beta builds:
 - Bibliyografik verilerin hangi Obsidian Properties (YAML frontmatter) alanlarına yazılacağını serbestçe eşleyin (`baslik` -> `title` vb.).
 - `Okunacak`, `Okunuyor`, `Okundu` (veya `TBR`, `Reading`, `Completed`) gibi okuma durumlarını yapılandırın.
 
+### 10. Fatura PDF’sinden Kitap Aktarma
+- Komut paletinden **Fatura PDF’sinden kitap aktar** ile metin katmanı olan Kitapyurdu veya D&R faturasını seçin. Ön izlemede kitapları, adet fiyatlarını ve mevcut not eşleşmelerini kontrol edin.
+- Seçilen sağlayıcıda ISBN araması sonuç vermediğinde fatura başlığıyla aday aranır. Aynı başlığa sahip farklı kitaplar/baskılar ISBN doğrulanmadan aktarılmaz. Ağ/erişim hataları ve doğrulanamayan ISBN’ler sonuçta ayrı açıklanır.
+- `fiyat` (veya eşlediğiniz alan), satır indirimleri sonrası **adet başına alış fiyatını** alır. Örneğin 2 adet, 100 TL birim fiyat ve 40 TL satır indirimi için fiyat 80 TL’dir. Eksik alanda fatura fiyatı katalog fiyatından önce kullanılır; dolu kullanıcı değeri korunur.
+- Yalnızca başlıkları ve satırları hizalı, para birimi belli fiyat sütunları kullanılır. Kargo, genel toplam ve fatura geneli indirimler kitaplara dağıtılmaz. Çelişen fiyatlar, kuruşa tam bölünmeyen tutarlar, belirsiz sütunlar veya sıfırdan farklı KDV varsa fatura fiyatı atlanır. Böyle durumlarda eksik alan için katalog fiyatı kullanılabilir.
+
 ---
 
 ## 📦 Kurulum

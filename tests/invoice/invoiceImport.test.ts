@@ -246,6 +246,27 @@ describe('invoice import wizard', () => {
     modal.close();
   });
 
+  it.each(['kitapyurdu.com', 'D&R'])('carries a text PDF row price through selection and confirmation for %s', async (seller) => {
+    mockPdf([[
+      line(seller, 20, 720),
+      line('Barkod', 20, 640), line('Kitap Adı', 150, 640), line('Miktar', 300, 640),
+      line('Birim Fiyat', 400, 640), line('Tutar', 510, 640),
+      line(dune, 20, 620), line('Sentetik Kitap', 150, 620), line('2 Adet', 300, 620),
+      line('125,50 TL', 400, 620), line('251,00 TL', 510, 620),
+      line('Genel Toplam', 20, 600), line('281,00 TL', 510, 600),
+    ]]);
+    search.mockResolvedValue([{ ...catalog, isbn: dune }]);
+    getFullBookData.mockResolvedValue({ ...catalog, isbn: dune, price: '999.00 TRY' });
+    pickPdf();
+    await vi.waitFor(() => expect(modal.contentEl.textContent).toContain('Adet fiyatı: 125,50 TL'));
+    click('Onaya ilerle');
+    expect(modal.contentEl.textContent).toContain('kitap adları');
+    click('Onayla ve içe aktar');
+    await vi.waitFor(() => expect(modal.contentEl.textContent).toContain('1 not oluşturuldu'));
+    expect(await env.vault.read(env.vault.getMarkdownFiles()[0])).toContain('fiyat: "125,50 TL"');
+    modal.close();
+  });
+
   it('skips an unverified edition and a new match that appeared after confirmation', async () => {
     mockPdf([drPage.filter((item) => item.transform[5] !== 620 && item.transform[5] !== 608)]);
     search.mockImplementation(async (isbn) => {

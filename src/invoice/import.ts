@@ -5,13 +5,26 @@ import { GoodreadsImporter } from '../goodreads/importer';
 import type { DuplicateScanResult, ParsedGoodreadsBook } from '../goodreads/types';
 import { scanVaultBooks } from '../goodreads/vaultScanner';
 import { cleanIsbn, getAlternateIsbn } from '../providers/matcher';
-import type { BookMetadata } from '../types';
+import type { BookMetadata, SearchResultItem } from '../types';
+import { normalizeTurkish } from '../utils/fuzzy';
+import { HttpError } from '../utils/http';
 import { isValidInvoiceIsbn } from './parser';
 
 export interface InvoiceImportSelection {
   isbn: string;
+  title?: string;
+  price?: string;
   existingPath?: string;
 }
+
+const lookupMessages = {
+  invalid: 'Geçersiz ISBN veya devre dışı sağlayıcı.',
+  empty: 'ISBN ve kitap adı aramasında aday bulunamadı.',
+  unverified: 'Adayların ISBN’si faturayla doğrulanamadı; farklı baskı olabilir.',
+  detail: 'Aday kitapların detayları alınamadı.',
+  search: 'Sağlayıcı araması başarısız; ağ/erişim veya yanıt biçimini kontrol edin.',
+};
+type LookupResult = { metadata: BookMetadata; reason?: never } | { metadata?: never; reason: string };
 
 function toImportBook(isbn: string, readingStatus = '', metadata?: BookMetadata): ParsedGoodreadsBook {
   const title = metadata?.title ?? '';
@@ -41,33 +54,61 @@ async function lookupByIsbn(
   plugin: KitapPlugin,
   providerId: string,
   isbn: string,
-  signal: AbortSignal
-): Promise<BookMetadata | undefined> {
+  signal: AbortSignal,
+  invoiceTitle?: string
+): Promise<LookupResult> {
   const aggregator = plugin.aggregator;
-  if (!isValidInvoiceIsbn(isbn) || !aggregator.getAvailableProviders().some(({ id }) => id === providerId)) return;
+  const available = (): boolean => aggregator.getAvailableProviders().some(({ id }) => id === providerId);
+  if (!isValidInvoiceIsbn(isbn) || !available()) return { reason: lookupMessages.invalid };
   const alternate = getAlternateIsbn(isbn);
   const matches = (value?: string): boolean => {
     const normalized = cleanIsbn(value);
     return normalized === isbn || normalized === alternate;
   };
-  const results = await aggregator.search(isbn, providerId);
-  const exact = results.filter((item) => matches(item.isbn));
-  const candidates = [...exact, ...results.filter((item) => !cleanIsbn(item.isbn))].slice(0, 5);
-
-  for (const item of candidates) {
+  const visited = new Set<string>();
+  let hadCandidates = false;
+  let detailFailed = false;
+  let detailRead = false;
+  const queries = [isbn, ...(invoiceTitle?.trim() ? [invoiceTitle.trim()] : [])];
+  for (const query of queries) {
     signal.throwIfAborted();
-    if (!aggregator.getAvailableProviders().some(({ id }) => id === providerId)) return;
-    const { id, url, title, author, publisher, coverUrl, isbn: resultIsbn } = item;
+    if (!available()) return { reason: lookupMessages.invalid };
+    let results: SearchResultItem[];
     try {
-      const detail = await aggregator.getFullBookData({ id, url, title, author, publisher, coverUrl, provider: providerId });
-      const detailIsbn = cleanIsbn(detail.isbn);
-      if (detail.title.trim() && (detailIsbn ? matches(detailIsbn) : matches(resultIsbn))) return detail;
-    } catch {
-      if (matches(resultIsbn) && title.trim()) {
-        return { id, url, title, author, publisher: publisher ?? '', coverUrl, isbn, provider: providerId };
+      results = await aggregator.search(query, providerId);
+    } catch (error) {
+      signal.throwIfAborted();
+      return { reason: error instanceof HttpError ? `${lookupMessages.search} (HTTP ${error.status})` : lookupMessages.search };
+    }
+    hadCandidates ||= results.length > 0;
+    // Titles only discover candidates. Even an exact title cannot prove the edition.
+    const rank = (item: SearchResultItem): number => matches(item.isbn) ? 0 :
+      normalizeTurkish(item.title) === normalizeTurkish(invoiceTitle ?? '') ? 1 : 2;
+    const candidates = results.filter((item) => matches(item.isbn) || !cleanIsbn(item.isbn))
+      .sort((a, b) => rank(a) - rank(b)).slice(0, 20);
+    for (const item of candidates) {
+      signal.throwIfAborted();
+      if (!available()) return { reason: lookupMessages.invalid };
+      const key = item.url || item.id;
+      if (!key || visited.has(key)) continue;
+      visited.add(key);
+      const { id, url, title, author, publisher, coverUrl, isbn: resultIsbn } = item;
+      try {
+        const detail = await aggregator.getFullBookData({ id, url, title, author, publisher, coverUrl, provider: providerId });
+        signal.throwIfAborted();
+        detailRead = true;
+        const detailIsbn = cleanIsbn(detail.isbn);
+        if (detail.title.trim() && (detailIsbn ? matches(detailIsbn) : matches(resultIsbn))) return { metadata: detail };
+      } catch {
+        signal.throwIfAborted();
+        detailFailed = true;
+        if (matches(resultIsbn) && title.trim()) {
+          return { metadata: { id, url, title, author, publisher: publisher ?? '', coverUrl, isbn, provider: providerId } };
+        }
       }
     }
   }
+  return { reason: !hadCandidates ? lookupMessages.empty : detailFailed && !detailRead ? lookupMessages.detail : lookupMessages.unverified };
 }
 
 export async function importInvoiceBooks(
@@ -80,12 +121,18 @@ export async function importInvoiceBooks(
 ) {
   const prepared = new Map<string, ParsedGoodreadsBook>();
   const unresolved: string[] = [];
-  for (const { isbn } of selection) {
+  const failures: { isbn: string; reason: string }[] = [];
+  for (const { isbn, title, price } of selection) {
     signal.throwIfAborted();
     onProgress(`Künye aranıyor (${prepared.size + unresolved.length + 1}/${selection.length})…`);
-    const metadata = await lookupByIsbn(plugin, providerId, isbn, signal).catch(() => undefined);
-    if (metadata) prepared.set(isbn, toImportBook(isbn, plugin.settings.defaultReadingStatus, metadata));
-    else unresolved.push(isbn);
+    const lookup = await lookupByIsbn(plugin, providerId, isbn, signal, title);
+    if (lookup.metadata) prepared.set(isbn, toImportBook(isbn, plugin.settings.defaultReadingStatus, {
+      ...lookup.metadata, ...(price ? { price } : {}),
+    }));
+    else {
+      unresolved.push(isbn);
+      failures.push({ isbn, reason: lookup.reason });
+    }
   }
 
   signal.throwIfAborted();
@@ -116,5 +163,5 @@ export async function importInvoiceBooks(
     abortSignal: signal,
     onProgress: (current, total) => onProgress(`Notlar işleniyor (${current}/${total})…`),
   });
-  return { result, unresolved, changedMatches };
+  return { result, unresolved, failures, changedMatches };
 }

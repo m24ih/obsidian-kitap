@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { KitapyurduProvider } from '../src/providers/kitapyurdu';
 import { loadKitapyurduFixture } from './helpers/fixtureLoader';
 import { requestUrl } from 'obsidian';
@@ -12,6 +12,31 @@ describe('Kitapyurdu Provider Tests', () => {
   });
 
   describe('Tier 1: Feature Coverage — Search Parsing', () => {
+    it('uses the main product and its ISBN when a search returns product HTML, ignoring recommendation cards', async () => {
+      vi.mocked(requestUrl).mockResolvedValueOnce({ status: 200, text: loadKitapyurduFixture('product_iki_kule_41789.html') } as Awaited<ReturnType<typeof requestUrl>>);
+      const results = await provider.search('9789753421812');
+      expect(results).toHaveLength(1);
+      expect(results[0].id).toBe('41789');
+      expect(results[0].isbn).toBe('9789753421812');
+      expect(results[0].url).toContain('/41789.html');
+      expect(results[0].title).toContain('İki Kule');
+    });
+
+    it('distinguishes blocked or changed responses and HTTP failures from genuine empty results', async () => {
+      vi.mocked(requestUrl).mockResolvedValueOnce({ status: 200, text: '<html><h1>Verify you are human</h1></html>' } as Awaited<ReturnType<typeof requestUrl>>);
+      await expect(provider.search('9786053754794')).rejects.toThrow('yanıtı tanınamadı');
+      vi.mocked(requestUrl).mockResolvedValueOnce({ status: 403, text: 'Forbidden' } as Awaited<ReturnType<typeof requestUrl>>);
+      await expect(provider.search('9786053754794')).rejects.toMatchObject({ status: 403 });
+    });
+
+    it('returns a captured product page with no recommendation cards instead of an empty search', async () => {
+      vi.mocked(requestUrl).mockResolvedValueOnce({ status: 200, text: loadKitapyurduFixture('product_veri_yapilari_33028.html') } as Awaited<ReturnType<typeof requestUrl>>);
+      const results = await provider.search('9789754869088');
+      expect(results).toHaveLength(1);
+      expect(results[0].id).toBe('33028');
+      expect(results[0].isbn).toBe('9789754869088');
+    });
+
     it('parses search results accurately from search_dune.html', async () => {
       const html = loadKitapyurduFixture('search_dune.html');
       (requestUrl as any).mockResolvedValueOnce({

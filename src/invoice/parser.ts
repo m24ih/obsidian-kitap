@@ -1,14 +1,18 @@
 import { normalizeTurkish } from '../utils/fuzzy';
+import { invoiceUnitPrice } from './price';
 
 export type InvoiceSeller = 'kitapyurdu' | 'dr';
 
 export interface InvoiceBook {
   isbn: string;
   title: string;
+  price?: string;
 }
 
 const codeHeading = /^(?:isbn(?:[- ]?13)?|barkod(?: (?:no|kodu))?|urun kodu|stok kodu|mal hizmet kodu)$/;
 const titleHeading = /^(?:urun(?: adi| ismi| aciklamasi)?|kitap adi|aciklama|mal ?\/? ?hizmet(?: adi| aciklamasi)?|malin cinsi)$/;
+const isTableHeader = (labels: string[]): boolean => labels.some((label) => titleHeading.test(label)) &&
+  labels.some((label) => codeHeading.test(label) || label === 'miktar birim fiyat');
 const nonBook = /^(?:kargo|gonderim|teslimat|shipping|hizmet bedeli|indirim|hediye paketi|komisyon|toplam|ara toplam|genel toplam|odenecek|mal hizmet toplam|adres|telefon|e[- ]?posta|vergi|fatura|siparis|musteri|sayin|vkn|tckn|iban|(?:t\.?\s*c\.?\s*)?kimlik|alici|ettn)(?:\b|:)/;
 const totals = /^(?:ara toplam|genel toplam|toplam tutar|odenecek tutar|mal hizmet toplam|hesaplanan kdv|vergiler dahil)\b/;
 const isbnPattern = /(?<![\p{L}\p{N}-])97[89](?:[ -]?\d){10}(?![\p{L}\p{N}]|-\d)/gu;
@@ -42,6 +46,7 @@ function titleFromCell(cell: string, isTitleColumn = false): string {
 
 export function parseInvoicePages(pages: string[]): { seller?: InvoiceSeller; books: InvoiceBook[] } {
   const books = new Map<string, InvoiceBook>();
+  const conflictingPrices = new Set<string>();
   const sellers = new Set<InvoiceSeller>();
 
   for (const page of pages) {
@@ -49,8 +54,7 @@ export function parseInvoicePages(pages: string[]): { seller?: InvoiceSeller; bo
       line.split(/\t+| {2,}|\s*\|\s*/).map((cell) => cell.trim()).filter(Boolean)
     );
     const headings = rows.map((row) => row.map(normalizeTurkish));
-    const firstTableRow = headings.findIndex((row) => row.some(code => codeHeading.test(code)) &&
-      row.some(title => titleHeading.test(title)));
+    const firstTableRow = headings.findIndex(isTableHeader);
     const header = normalizeTurkish(rows.slice(0, firstTableRow < 0 ? 8 : firstTableRow).flat().join(' '));
     if (/\bkitapyurdu\b/.test(header)) sellers.add('kitapyurdu');
     if (drSeller.test(header)) sellers.add('dr');
@@ -58,15 +62,17 @@ export function parseInvoicePages(pages: string[]): { seller?: InvoiceSeller; bo
     let preferredColumn = -1;
     let titleColumn = -1;
     let columnCount = 0;
+    let tableHeadings: string[] = [];
     for (let index = firstTableRow < 0 ? 0 : firstTableRow; index < rows.length; index++) {
       const cells = rows[index];
       const labels = headings[index];
       if (labels.some((label) => totals.test(label))) break;
-      if (labels.some((label) => codeHeading.test(label)) && labels.some((label) => titleHeading.test(label))) {
+      if (isTableHeader(labels)) {
         const isbnColumn = labels.findIndex((label) => /^isbn/.test(label));
         preferredColumn = isbnColumn >= 0 ? isbnColumn : labels.findIndex((label) => /^barkod/.test(label));
         titleColumn = labels.findIndex((label) => titleHeading.test(label));
         columnCount = cells.length;
+        tableHeadings = cells;
         continue;
       }
       if (labels.some((label) => nonBook.test(label))) continue;
@@ -105,7 +111,16 @@ export function parseInvoicePages(pages: string[]): { seller?: InvoiceSeller; bo
       const nextRow = rows[index + 1] ?? [];
       const wrappedTitle = nextRow.length === 1 ? titleFromCell(nextRow[0]) : '';
       const title = preferredTitle || titles[0] || wrappedTitle;
-      if (title && !books.has(isbn)) books.set(isbn, { isbn, title });
+      if (title) {
+        const price = invoiceUnitPrice(cells, tableHeadings);
+        const existing = books.get(isbn);
+        if (!existing) books.set(isbn, { isbn, title, ...(price ? { price } : {}) });
+        else if (existing.price !== price) {
+          delete existing.price;
+          conflictingPrices.add(isbn);
+        }
+        if (conflictingPrices.has(isbn)) delete books.get(isbn)!.price;
+      }
     }
   }
 

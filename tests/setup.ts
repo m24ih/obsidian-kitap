@@ -820,6 +820,8 @@ export const parseYaml = (yaml: string): Record<string, unknown> => {
         val = true;
       } else if (val === 'false') {
         val = false;
+      } else if (val === 'null' || val === '~') {
+        val = null;
       } else if (val !== '' && !isNaN(Number(val))) {
         val = Number(val);
       }

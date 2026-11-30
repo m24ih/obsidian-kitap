@@ -126,7 +126,7 @@ export class InvoiceImportModal extends Modal {
       providerSetting.setDesc('Etkin sağlayıcı yok.');
     }
 
-    for (const { title, isbn } of this.books) {
+    for (const { title, isbn, price } of this.books) {
       const path = this.existing.get(isbn);
       const item = list.createEl('label', { cls: 'kitap-import-book-item' });
       const checkbox = item.createEl('input', {
@@ -143,7 +143,7 @@ export class InvoiceImportModal extends Modal {
       info.createEl('strong', { text: title });
       info.createDiv({
         cls: 'kitap-import-book-author',
-        text: path ? `${isbn} · Mevcut not: ${path}` : `${isbn} · Yeni kitap`,
+        text: `${isbn}${price ? ` · Adet fiyatı: ${price}` : ''} · ${path ? `Mevcut not: ${path}` : 'Yeni kitap'}`,
       });
     }
     refresh();
@@ -158,13 +158,15 @@ export class InvoiceImportModal extends Modal {
     if (!this.selected.size) return;
     const selection: InvoiceImportSelection[] = [...this.selected].map((isbn) => ({
       isbn,
+      title: this.books.find((book) => book.isbn === isbn)?.title,
+      price: this.books.find((book) => book.isbn === isbn)?.price,
       existingPath: this.existing.get(isbn),
     }));
     const existingCount = selection.filter(({ existingPath }) => existingPath !== undefined).length;
     const panel = this.step('İçe aktarmayı onayla');
     panel.createEl('p', { text: `${selection.length - existingCount} yeni kitap, ${existingCount} mevcut not seçildi.` });
     panel.createEl('p', {
-      text: `Yalnızca seçtiğiniz ISBN’ler ${provider.name} üzerinden sorgulanır. Künyesi doğrulanan kitaplar aktarılır. Mevcut notların eksik künye alanları doldurulur.`,
+      text: `Seçtiğiniz ISBN’ler, gerekirse faturadaki kitap adları ${provider.name} üzerinden sorgulanır. Yalnızca ISBN’si doğrulanan kitaplar aktarılır. Mevcut notların eksik künye alanları doldurulur. Eksik fiyat için faturadaki indirim sonrası adet fiyatı önceliklidir.`,
     });
     const footer = panel.createDiv({ cls: 'kitap-import-footer' });
     footer.createEl('button', { text: 'Geri' }).addEventListener('click', () => this.renderPreview());
@@ -183,7 +185,7 @@ export class InvoiceImportModal extends Modal {
     const status = panel.createEl('p', { attr: { role: 'status' } });
     panel.createEl('button', { text: 'Durdur' }).addEventListener('click', () => this.close());
     try {
-      const { result, unresolved, changedMatches } = await importInvoiceBooks(
+      const { result, unresolved, failures, changedMatches } = await importInvoiceBooks(
         this.app, this.plugin, selection, providerId, operation.signal, (message) => status.setText(message)
       );
       if (this.operation !== operation) return;
@@ -194,6 +196,7 @@ export class InvoiceImportModal extends Modal {
       if (unresolved.length) summary.createEl('p', {
         text: `Künyesi doğrulanamayan ISBN’ler: ${unresolved.join(', ')}`,
       });
+      for (const { isbn, reason } of failures) summary.createEl('p', { text: `${isbn}: ${reason}` });
       if (changedMatches) summary.createEl('p', {
         text: `${changedMatches} kitap, kasa eşleşmesi ön izlemeden sonra değiştiği için atlandı.`,
       });

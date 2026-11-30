@@ -106,13 +106,14 @@ export class KitapyurduProvider implements IKitapyurduProvider, IBookProvider {
 
     const url = `${this.baseUrl}/index.php?route=product/list&filter_name=${encodeURIComponent(normalized)}`;
 
-    try {
-      const html = await fetchHtml(url);
-      return this.parseSearchResults(html);
-    } catch (error) {
-      console.error('Kitapyurdu arama hatası:', error);
-      return [];
+    const html = await fetchHtml(url);
+    const results = this.parseSearchResults(html);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    // A challenge/error page is not a successful search with zero matches.
+    if (!results.length && !doc.querySelector('.empty-products-container')?.textContent?.trim()) {
+      throw new Error('Kitapyurdu arama yanıtı tanınamadı; erişim engeli veya sayfa değişikliği olabilir.');
     }
+    return results;
   }
 
   /**
@@ -122,6 +123,16 @@ export class KitapyurduProvider implements IKitapyurduProvider, IBookProvider {
     if (!html || !html.trim()) return [];
 
     const doc = new DOMParser().parseFromString(html, 'text/html');
+
+    // Single-result searches may return a product page. Its .ky-product cards are
+    // recommendations, not search hits; always use the main book first.
+    if (doc.querySelector('h1.ky-pd-title, .ky-pd-heading h1')) {
+      const book = this.parseBookDetails(html, this.baseUrl);
+      if (book.title && book.isbn && /^https:\/\/www\.kitapyurdu\.com\/kitap\/[^?#]+\/\d+\.html$/.test(book.url)) {
+        return [{ ...book, coverUrl: book.coverUrl ?? '' }];
+      }
+      return [];
+    }
 
     const emptyContainer = doc.querySelector('.empty-products-container');
     const hasEmptyMessage = Boolean(emptyContainer?.textContent?.trim());
