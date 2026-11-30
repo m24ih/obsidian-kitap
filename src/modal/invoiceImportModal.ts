@@ -26,6 +26,7 @@ export class InvoiceImportModal extends Modal {
   }
 
   override onOpen(): void {
+    this.modalEl.addClass('kitap-invoice-import-modal');
     this.titleEl.setText('Fatura PDF’sinden kitap aktar');
     this.renderFileSelection();
   }
@@ -97,6 +98,7 @@ export class InvoiceImportModal extends Modal {
 
   private renderPreview(): void {
     const panel = this.step('Kitapları ön izle ve seç');
+    panel.addClass('kitap-invoice-import-preview');
     panel.createEl('p', {
       text: this.seller ? `Fatura satıcısı: ${sellerNames[this.seller]}` : 'Fatura satıcısı belirlenemedi.',
     });

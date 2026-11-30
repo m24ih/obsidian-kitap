@@ -1876,3 +1876,59 @@
     width: 100%;
   }
 }
+
+/* Invoice import uses one viewport-bounded panel so preview actions stay reachable. */
+.modal-container .modal.kitap-invoice-import-modal {
+  width: 680px;
+  max-width: 95vw;
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.modal.kitap-invoice-import-modal .modal-content {
+  min-height: 0;
+  max-height: calc(90dvh - 56px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.kitap-invoice-import-modal .kitap-import-container {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.kitap-invoice-import-modal .kitap-invoice-import-preview {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 8px;
+}
+
+.kitap-invoice-import-preview > p,
+.kitap-invoice-import-preview > .setting-item {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.kitap-invoice-import-preview > h3 {
+  margin: 0;
+}
+
+.kitap-invoice-import-preview .setting-item {
+  padding: 4px 0;
+}
+
+.kitap-invoice-import-preview .kitap-import-book-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+
+.kitap-invoice-import-preview .kitap-import-footer {
+  flex: 0 0 auto;
+}
