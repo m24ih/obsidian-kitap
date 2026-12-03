@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1] - 2026-12-03
+
+### Fixed
+- Updated lint dependencies and resolved dependency audit findings.
+- Made invoice ISBN parsing compatible with iOS JavaScript engines.
+- Fixed search status bar handling in Obsidian popout windows.
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
