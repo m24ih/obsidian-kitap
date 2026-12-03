@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-03
+
+### Added
+- **Invoice PDF Book Import:** Import books from text-based Kitapyurdu and D&R invoice PDFs by extracting ISBN-13 values, previewing detected books, and matching existing vault notes before import.
+- **Invoice Metadata and Purchase Prices:** Look up selected ISBNs with the detected seller's provider, create notes for verified matches, or fill missing bibliographic fields in selected existing notes while preserving reading progress and existing prices. Safely parsed per-copy invoice prices are included when available.
+
+### Changed
+- Updated the reading log's final column label to **Saat** in generated book templates.
+- Improved the invoice import preview layout so its book list and actions remain accessible within the window.
+
+### Fixed
+- Improved Kitapyurdu ISBN search handling for product pages and surfaced blocked or failed provider responses.
+- Corrected beta release numbering to count tags per base version and skip release commits.
+
 ## [0.5.3] - 2026-11-10
 
 ### Added
