@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.2] - 2026-12-03
+
+### Fixed
+- Synchronized `bun.lock` with the current dependency manifest.
+- Updated and aligned security-related dependencies to address dependency audit findings.
+
 ## [0.6.1] - 2026-12-03
 
 ### Fixed
