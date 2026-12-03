@@ -15,7 +15,26 @@ const isTableHeader = (labels: string[]): boolean => labels.some((label) => titl
   labels.some((label) => codeHeading.test(label) || label === 'miktar birim fiyat');
 const nonBook = /^(?:kargo|gonderim|teslimat|shipping|hizmet bedeli|indirim|hediye paketi|komisyon|toplam|ara toplam|genel toplam|odenecek|mal hizmet toplam|adres|telefon|e[- ]?posta|vergi|fatura|siparis|musteri|sayin|vkn|tckn|iban|(?:t\.?\s*c\.?\s*)?kimlik|alici|ettn)(?:\b|:)/;
 const totals = /^(?:ara toplam|genel toplam|toplam tutar|odenecek tutar|mal hizmet toplam|hesaplanan kdv|vergiler dahil)\b/;
-const isbnPattern = /(?<![\p{L}\p{N}-])97[89](?:[ -]?\d){10}(?![\p{L}\p{N}]|-\d)/gu;
+const isbnPattern = /97[89](?:[ -]?\d){10}/gu;
+const isLetterOrNumber = (character: string | undefined): boolean =>
+  character !== undefined && /[\p{L}\p{N}]/u.test(character);
+const isInvoiceIsbnMatch = (text: string, index: number, value: string): boolean => {
+  const before = Array.from(text.slice(0, index)).pop();
+  const after = Array.from(text.slice(index + value.length))[0];
+  const afterNext = Array.from(text.slice(index + value.length))[1];
+  return before !== '-' && !isLetterOrNumber(before) &&
+    !isLetterOrNumber(after) && !(after === '-' && /\d/.test(afterNext ?? ''));
+};
+const findInvoiceIsbnMatches = (text: string): RegExpExecArray[] => {
+  const matches: RegExpExecArray[] = [];
+  isbnPattern.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = isbnPattern.exec(text)) !== null) {
+    matches.push(match);
+    isbnPattern.lastIndex = match.index + 1;
+  }
+  return matches;
+};
 // D&R invoices are issued by Turkuvaz Müzik Kitap Mağazacılık Pazarlama A.Ş. The whole company
 // chain is required so unrelated Turkuvaz companies are not mistaken for the seller.
 const drSeller = /\bd\s*&\s*r\b|\bdr\.com\.tr\b|\bdogan muzik kitap\b|\bturkuvaz muzik kitap magazacilik pazarlama a\.? ?s\.?\b/;
@@ -82,7 +101,9 @@ export function parseInvoicePages(pages: string[]): { seller?: InvoiceSeller; bo
       const aligned = cells.length === columnCount;
       let preferredTitle = '';
       cells.forEach((cell, column) => {
-        const matches = [...cell.matchAll(isbnPattern)];
+        const matches = findInvoiceIsbnMatches(cell).filter((match) =>
+          isInvoiceIsbnMatch(cell, match.index, match[0])
+        );
         if (!matches.length) {
           const isTitleColumn = aligned && column === titleColumn;
           const title = titleFromCell(cell, isTitleColumn);

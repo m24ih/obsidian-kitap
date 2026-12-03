@@ -106,7 +106,7 @@ export class BookSearchModal extends SuggestModal<SearchResultItem> {
       this.containerEl ||
       (this.resultContainerEl && this.resultContainerEl.parentElement);
 
-    const container = hostEl || this.contentEl || document.body;
+    const container = hostEl || this.contentEl || activeDocument.body;
     this.statusBarEl = container.createDiv({
       cls: 'kitap-search-status-bar is-hidden',
     });

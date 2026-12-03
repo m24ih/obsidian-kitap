@@ -99,6 +99,40 @@ describe('invoice ISBN extraction', () => {
     expect(parseInvoicePages([page]).books).toEqual([{ isbn: dune, title: '1984' }]);
   });
 
+  it('keeps ISBN boundaries when matching without regex lookbehind', () => {
+    const page = [
+      'kitapyurdu.com',
+      'Ürün Kodu | Barkod | Ürün Adı',
+      `K-1 | X${dune} | Embedded prefix`,
+      `K-2 | ${dune}7 | Embedded suffix`,
+      `K-3 | 1${dune} | Embedded number prefix`,
+      `K-4 | ${dune}-2 | Hyphenated suffix`,
+      `K-5 | ${dune} | Valid book`,
+    ].join('\n');
+
+    expect(parseInvoicePages([page]).books).toEqual([{ isbn: dune, title: 'Valid book' }]);
+  });
+
+  it('finds an ISBN overlapping an earlier invalid candidate', () => {
+    const page = [
+      'kitapyurdu.com',
+      'Ürün Kodu | Barkod | Ürün Adı',
+      `K-1 | 978 9786053757412 | Overlapping ISBN`,
+    ].join('\n');
+
+    expect(parseInvoicePages([page]).books).toEqual([{ isbn: '9786053757412', title: 'Overlapping ISBN' }]);
+  });
+
+  it('treats astral Unicode letters as ISBN boundary characters', () => {
+    const page = [
+      'kitapyurdu.com',
+      'Ürün Kodu | Barkod | Ürün Adı',
+      `K-1 | ${dune}𐐀 | Embedded astral suffix`,
+    ].join('\n');
+
+    expect(parseInvoicePages([page]).books).toEqual([]);
+  });
+
   it('recognizes the Turkuvaz company signature as D&R without matching Turkuvaz alone', () => {
     const page = (seller: string): string => [
       seller,

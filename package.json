@@ -28,7 +28,7 @@
     "@types/node": "^22.13.0",
     "esbuild": "^0.25.0",
     "eslint": "^9.39.5",
-    "eslint-plugin-obsidianmd": "^0.4.2",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "latest",
     "tslib": "^2.8.1",
     "typescript": "^5.8.2",
@@ -36,6 +36,9 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
+    "@microsoft/eslint-plugin-sdl": {
+      "eslint-plugin-n": "17.24.0"
+    },
     "moment": "^2.31.0",
     "obsidian": {
       "moment": "^2.31.0"
